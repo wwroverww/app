@@ -1,0 +1,57 @@
+name: Build iOS App (ērest Car)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip uploaded project
+        run: |
+          ZIPFILE=$(ls -1 *.zip | head -n 1)
+          echo "Unzipping: $ZIPFILE"
+          unzip -o "$ZIPFILE"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Add iOS platform
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Configure Kurdish Location & Microphone permissions in Info.plist
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'ئەپی ērest Car پێویستی بە شوێنەکەت هەیە بۆ پیشاندانی نەخشە و ڕێنیشاندەری شۆفێر.'" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 'ئەپی ērest Car پێویستی بە شوێنەکەت هەیە بۆ پیشاندانی نەخشە و ڕێنیشاندەری شۆفێر.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocationAlwaysAndWhenInUseUsageDescription string 'بۆ بەردەوامبوونی ڕێنیشاندەری گەیاندن تەنانەت کاتێک دەچیتە ناو ئەپێکی تر یان پەیوەندی تەلەفۆنی.'" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationAlwaysAndWhenInUseUsageDescription 'بۆ بەردەوامبوونی ڕێنیشاندەری گەیاندن تەنانەت کاتێک دەچیتە ناو ئەپێکی تر یان پەیوەندی تەلەفۆنی.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'بۆ ناردنی پەیامی دەنگی لەناو چاتی تایبەتی نێوان شۆفێر و کاشێر.'" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription 'بۆ ناردنی پەیامی دەنگی لەناو چاتی تایبەتی نێوان شۆفێر و کاشێر.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string location" "$PLIST" || true
+
+      - name: Build unsigned iOS .ipa
+        run: |
+          cd ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r ../../erest-car-ios.ipa Payload
+
+      - name: Upload iOS .ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: erest-car-ios-ipa
+          path: erest-car-ios.ipa
