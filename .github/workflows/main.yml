@@ -1,3 +1,4 @@
+
 name: Build iOS App (ērest Car)
 
 on:
@@ -8,6 +9,7 @@ on:
 jobs:
   build-ios:
     runs-on: macos-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,32 +28,67 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Add iOS platform
+      - name: Install CocoaPods
+        run: |
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          pod --version
+
+      - name: Add and sync iOS platform
         run: |
           if [ ! -d "ios" ]; then
-            npx cap add ios
+            if npx cap add --help | grep -qi packagemanager; then
+              npx cap add ios --packagemanager CocoaPods
+            else
+              npx cap add ios
+            fi
           fi
           npx cap sync ios
 
-      - name: Configure Kurdish Location & Microphone permissions in Info.plist
+      - name: Install iOS Pods
+        run: |
+          cd ios/App
+          pod install --repo-update
+          test -d App.xcworkspace
+
+      - name: Configure Kurdish Location & Microphone permissions
         run: |
           PLIST="ios/App/App/Info.plist"
+
           /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'ئەپی ērest Car پێویستی بە شوێنەکەت هەیە بۆ پیشاندانی نەخشە و ڕێنیشاندەری شۆفێر.'" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 'ئەپی ērest Car پێویستی بە شوێنەکەت هەیە بۆ پیشاندانی نەخشە و ڕێنیشاندەری شۆفێر.'" "$PLIST"
+
           /usr/libexec/PlistBuddy -c "Add :NSLocationAlwaysAndWhenInUseUsageDescription string 'بۆ بەردەوامبوونی ڕێنیشاندەری گەیاندن تەنانەت کاتێک دەچیتە ناو ئەپێکی تر یان پەیوەندی تەلەفۆنی.'" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSLocationAlwaysAndWhenInUseUsageDescription 'بۆ بەردەوامبوونی ڕێنیشاندەری گەیاندن تەنانەت کاتێک دەچیتە ناو ئەپێکی تر یان پەیوەندی تەلەفۆنی.'" "$PLIST"
+
           /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'بۆ ناردنی پەیامی دەنگی لەناو چاتی تایبەتی نێوان شۆفێر و کاشێر.'" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription 'بۆ ناردنی پەیامی دەنگی لەناو چاتی تایبەتی نێوان شۆفێر و کاشێر.'" "$PLIST"
+
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string location" "$PLIST" || true
 
-      - name: Build unsigned iOS .ipa
+      - name: Build unsigned iOS IPA
         run: |
           cd ios/App
-          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
           mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+
           zip -r ../../erest-car-ios.ipa Payload
 
-      - name: Upload iOS .ipa Artifact
+      - name: Upload iOS IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: erest-car-ios-ipa
           path: erest-car-ios.ipa
+          if-no-files-found: error
